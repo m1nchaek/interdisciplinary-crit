@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>just drive!</title>
+  <style>
+    html,body{height:100%;margin:0;background:#0b1220;color:#dfeef9;font-family:Inter,system-ui,Helvetica,Arial}
+    #app{width:100%;height:100%;position:relative;overflow:hidden}
+    canvas{display:block;width:100%;height:100%}
+    .hud{
+      position: absolute;
+      left: 14px;
+      top: 14px;
+      background: rgba(255,255,255,0.04);
+      padding:10px 12px;
+      border-radius:10px;
+      font-size:14px;
+      line-height:1.2;
+      box-shadow:0 8px 30px rgba(1,6,12,0.6);
+    }
+    .hud small{color:#9fb0bf;display:block}
+    #controls{position:absolute;right:14px;top:14px;background:rgba(255,255,255,0.03);padding:10px;border-radius:10px}
+    button{background:transparent;border:1px solid rgba(255,255,255,0.06);color:inherit;padding:8px 10px;border-radius:8px;cursor:pointer}
+    .hint{position:absolute;left:50%;transform:translateX(-50%);bottom:16px;background:rgba(0,0,0,0.25);padding:8px 12px;border-radius:999px;color:#9fb0bf;font-size:13px}
+    .popup {
+      display:none;
+      position:absolute;
+      top:50%; left:50%;
+      transform:translate(-50%,-50%);
+      background:rgba(20,20,20,0.95);
+      color:#f0f0f0;
+      padding:20px;
+      border-radius:12px;
+      box-shadow:0 10px 40px rgba(255,255,255,0.3);
+      z-index:100;
+      max-width:300px;
+      text-align:center;
+      font-family: "Arial Black", sans-serif;
+    }
+    .popup button {
+      margin-top:12px;
+      background:#ffffff;
+      color:#222;
+      border:none;
+      padding:6px 12px;
+      border-radius:8px;
+      cursor:pointer;
+      font-weight:700;
+    }
+  </style>
+</head>
+<body>
+  <div id="app" role="main" aria-label="Simple 3D car demo">
+    <div class="hud" aria-hidden>
+      <div style="font-weight:700">just drive!</div>
+      <div style="margin-top:6px"><span id="speed">0</span> <small>units/s</small></div>
+    </div>
+    <div id="controls" aria-hidden>
+      <button id="resetBtn">Reset</button>
+    </div>
+    <div class="hint">Controls: W A S D or ↑ ← ↓ → </div>
+  </div>
+
+  <!-- Popups -->
+  <div id="popup1" class="popup"><p> You hit the first core! What do you most value in your life? </p><button onclick="this.parentElement.style.display='none'">Close</button></div>
+  <div id="popup2" class="popup"><p>You hit the second core! How do you cope when everything feels too heavy?</p><button onclick="this.parentElement.style.display='none'">Close</button></div>
+  <div id="popup3" class="popup"><p>You hit the third core! What is one quality you admire most in yourself?</p><button onclick="this.parentElement.style.display='none'">Close</button></div>
+  <div id="popup4" class="popup"><p>You hit the fourth core!  Who has influenced your values the most and why?</p><button onclick="this.parentElement.style.display='none'">Close</button></div>
+  <div id="popup5" class="popup"><p>You hit the fifth core!  How do you define “living a good life”?</p><button onclick="this.parentElement.style.display='none'">Close</button></div>
+  <div id="circlePopup" class="popup"><p>Get out of the circle!</p><button onclick="this.parentElement.style.display='none'">Close</button></div>
+
+  <script src="https://unpkg.com/three@0.152.2/build/three.min.js"></script>
+  <script>
+    const container = document.getElementById('app');
+    const scene = new THREE.Scene();
+
+    // Night sky background
+    function makeNightSkyGradient(){
+      const c = document.createElement('canvas');
+      c.width = 1; c.height = 256;
+      const ctx = c.getContext('2d');
+      const grad = ctx.createLinearGradient(0,0,0,256);
+      grad.addColorStop(0,"#0b0b0f");
+      grad.addColorStop(0.5,"#1a1a2e");
+      grad.addColorStop(1,"#000010");
+      ctx.fillStyle = grad;
+      ctx.fillRect(0,0,1,256);
+      return c;
+    }
+    scene.background = new THREE.CanvasTexture(makeNightSkyGradient());
+
+    const camera = new THREE.PerspectiveCamera(60, window.innerWidth/window.innerHeight, 0.1, 1000);
+    camera.position.set(0, 6, 12);
+
+    const renderer = new THREE.WebGLRenderer({antialias:true});
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio,2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    container.appendChild(renderer.domElement);
+
+    // Lights
+    const amb = new THREE.AmbientLight(0xffffff,0.35); scene.add(amb);
+    const dir = new THREE.DirectionalLight(0xffffff,0.9); dir.position.set(10,20,10); scene.add(dir);
+
+    // Ground
+    const groundGeo = new THREE.PlaneGeometry(500,500);
+    const groundMat = new THREE.MeshStandardMaterial({color:0x0f2a3a, roughness:0.95});
+    const ground = new THREE.Mesh(groundGeo,groundMat); ground.rotation.x=-Math.PI/2; scene.add(ground);
+
+    // Road
+    const roadShape = new THREE.Shape();
+    roadShape.moveTo(-2,0); roadShape.lineTo(2,0);
+    roadShape.quadraticCurveTo(4,20,-2,40);
+    roadShape.lineTo(-2,40);
+    roadShape.quadraticCurveTo(-6,20,-2,0);
+    const roadGeo = new THREE.ExtrudeGeometry(roadShape,{depth:0.2,bevelEnabled:false});
+    const roadMat = new THREE.MeshStandardMaterial({color:0xffffff, roughness:0.5});
+    const road = new THREE.Mesh(roadGeo,roadMat); road.rotation.x=-Math.PI/2; scene.add(road);
+
+    // Car
+    const car = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.BoxGeometry(2.2,0.6,3.4), new THREE.MeshStandardMaterial({color:0xe0e0e0, metalness:1, roughness:0.2}));
+    body.position.y = 0.6/2 +0.18; car.add(body);
+    const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.4,0.45,1.4), new THREE.MeshStandardMaterial({color:0x111111, transparent:true, opacity:0.9}));
+    cabin.position.set(0,0.95,-0.15); car.add(cabin);
+    const wheelGeo = new THREE.CylinderGeometry(0.32,0.32,0.4,16);
+    const wheelMat = new THREE.MeshStandardMaterial({color:0x111111, metalness:0.5});
+    function mkWheel(x,z){ const w = new THREE.Mesh(wheelGeo,wheelMat); w.rotation.z=Math.PI/2; w.position.set(x,0.32,z); car.add(w); return w;}
+    mkWheel(-0.95,1.25); mkWheel(0.95,1.25); mkWheel(-0.95,-1.25); mkWheel(0.95,-1.25);
+    car.position.set(0,0,0); scene.add(car);
+
+    // Obstacles
+    const obstacles=[]; const obsMat=new THREE.MeshStandardMaterial({color:0xbb0000, emissive:0x440000, emissiveIntensity:0.8, metalness:0.6});
+    for(let i=0;i<5;i++){
+      const obs=new THREE.Mesh(new THREE.BoxGeometry(2,2,2), obsMat);
+      const angle=(i/5)*Math.PI*2; const dist=40+i*30;
+      obs.position.set(Math.cos(angle)*dist,1,Math.sin(angle)*dist);
+      scene.add(obs); obstacles.push(obs);
+    }
+
+    // Markers (green cylinders)
+    const markers = [];
+    const markerMat = new THREE.MeshStandardMaterial({color:0x1fc2a9});
+    for(let i=0;i<30;i++){
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(0.3,0.3,0.6,10), markerMat);
+      const a = (i/30)*Math.PI*2;
+      const r = 24 + Math.sin(i*0.5)*3;
+      m.position.set(Math.cos(a)*r, 0.3, Math.sin(a)*r);
+      scene.add(m);
+      markers.push(m);
+    }
+
+    // --- Decorative stars ---
+    const starsGeo = new THREE.BufferGeometry();
+    const starCount = 400;
+    const starPositions = [];
+    for (let i = 0; i < starCount; i++) {
+      starPositions.push((Math.random()-0.5)*500); // x
+      starPositions.push(Math.random()*200 + 20);   // y
+      starPositions.push((Math.random()-0.5)*500); // z
+    }
+    starsGeo.setAttribute('position', new THREE.Float32BufferAttribute(starPositions,3));
+    const starsMat = new THREE.PointsMaterial({color:0xffffff,size:0.8,transparent:true,opacity:0.8});
+    const stars = new THREE.Points(starsGeo,starsMat);
+    scene.add(stars);
+
+    // Car state
+    const state={speed:0,maxSpeed:12,accel:25,brake:45,friction:8,turnSpeed:2.8};
+    const keys={};
+    window.addEventListener('keydown',e=>keys[e.key.toLowerCase()]=true);
+    window.addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+    document.getElementById('resetBtn').addEventListener('click',()=>{
+      car.position.set(0,0,0); car.rotation.set(0,0,0); state.speed=0;
+    });
+
+    const followOffset=new THREE.Vector3(0,5,10);
+    const lookOffset=new THREE.Vector3(0,1.2,0);
+
+    const clock=new THREE.Clock();
+    function animate(){
+      const dt=Math.min(clock.getDelta(),0.05);
+      const forward=keys['w']||keys['arrowup'];
+      const back=keys['s']||keys['arrowdown'];
+      const left=keys['a']||keys['arrowleft'];
+      const right=keys['d']||keys['arrowright'];
+
+      if(forward) state.speed+=state.accel*dt;
+      else if(back) state.speed-=state.brake*dt;
+      else { if(state.speed>0) state.speed=Math.max(0,state.speed-state.friction*dt);
+             else state.speed=Math.min(0,state.speed+state.friction*dt);}
+      state.speed=Math.max(-6,Math.min(state.maxSpeed,state.speed));
+
+      let steer=0;
+      if(left) steer=1;
+      if(right) steer=-1;
+      const speedFactor=1-Math.min(Math.abs(state.speed)/state.maxSpeed,1)*0.7;
+      car.rotation.y+=steer*state.turnSpeed*dt*speedFactor;
+
+      const forwardVec=new THREE.Vector3(0,0,-1).applyQuaternion(car.quaternion).multiplyScalar(state.speed*dt);
+      car.position.add(forwardVec); car.position.y=0;
+
+      const desired=car.position.clone().add(followOffset.clone().applyQuaternion(car.quaternion));
+      camera.position.lerp(desired,0.12); camera.lookAt(car.position.clone().add(lookOffset));
+      document.getElementById('speed').textContent=Math.round(state.speed*10)/10;
+
+      // Obstacles collision
+      obstacles.forEach((obs,i)=>{
+        if(car.position.distanceTo(obs.position)<2.5){
+          const popupId="popup"+(i+1);
+          const el=document.getElementById(popupId);
+          if(el) el.style.display="block";
+        }
+      });
+
+      // Markers collision
+      markers.forEach(marker => {
+        if(car.position.distanceTo(marker.position) < 1){
+          const el = document.getElementById("circlePopup");
+          if(el) el.style.display = "block";
+        }
+      });
+
+      // Stars twinkle
+      const positions = stars.geometry.attributes.position.array;
+      for(let i=0;i<positions.length;i+=3){
+        if(Math.random()<0.02) positions[i+1] += (Math.random()-0.5)*0.3;
+      }
+      stars.geometry.attributes.position.needsUpdate = true;
+
+      renderer.render(scene,camera);
+      requestAnimationFrame(animate);
+    }
+    animate();
+  </script>
+</body>
+</html>
